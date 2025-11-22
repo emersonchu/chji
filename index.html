@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>洛托母手機 — 圖鑑掃描器 (HTML 範例)</title>
+  <style>
+    :root{--bg:#0b1220;--card:#0f1724;--accent:#00d1b2;--muted:#9aa6b2}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Helvetica,Arial;background:linear-gradient(180deg,#071127 0%, #081826 100%);color:#e6f0f2}
+    .app{max-width:1100px;margin:18px auto;padding:18px}
+    header{display:flex;align-items:center;gap:12px}
+    header h1{margin:0;font-size:22px}
+    .topbar{display:flex;gap:8px;margin-top:12px}
+    button{background:var(--accent);border:none;padding:8px 12px;border-radius:10px;color:#012;cursor:pointer}
+    .muted{color:var(--muted);font-size:13px}
+    .layout{display:grid;grid-template-columns:320px 1fr;gap:18px;margin-top:18px}
+    .panel{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));padding:12px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.6)}
+    .camera{border-radius:8px;overflow:hidden;background:#000;height:220px;display:flex;align-items:center;justify-content:center}
+    video, canvas{width:100%;height:100%;object-fit:cover}
+    .controls{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+    .card{background:rgba(255,255,255,0.03);padding:8px;border-radius:8px;display:flex;flex-direction:column;align-items:center;gap:8px}
+    .card img{width:100%;height:100px;object-fit:contain;background:#071122;padding:6px;border-radius:6px}
+    .card .name{font-size:13px}
+    .badge{background:rgba(255,255,255,0.06);padding:4px 8px;border-radius:999px;font-size:12px}
+    .collection-list{max-height:520px;overflow:auto;padding-right:6px}
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center}
+    .modal .box{width:540px;background:var(--card);padding:16px;border-radius:12px}
+    .row{display:flex;gap:8px;align-items:center}
+    input[type=file]{display:none}
+    .uploader{border:2px dashed rgba(255,255,255,0.04);padding:12px;border-radius:10px;text-align:center}
+    .small{font-size:12px}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect rx='10' ry='10' width='48' height='48' fill='%2300d1b2'/><text x='50%' y='58%' font-size='26' text-anchor='middle' fill='%23000'>R</text></svg>" alt="logo" style="width:48px;height:48px;border-radius:8px;"/>
+      <div>
+        <h1>洛托母手機 — 圖鑑掃描器</h1>
+        <div class="muted">即時相機掃描 + 圖鑑登錄（不重複） · 本地儲存 (localStorage)</div>
+      </div>
+    </header>
+
+    <div class="topbar">
+      <button id="openCameraBtn">啟動相機 (Camera)</button>
+      <button id="captureBtn">擷取並辨識</button>
+      <label style="display:inline-block"><input id="fileInp" type="file" accept="image/*">上傳照片辨識</label>
+      <button id="showCollection">顯示我的圖鑑</button>
+      <div class="muted" style="margin-left:auto">掃描相似度閾值可調（預設 10）</div>
+    </div>
+
+    <div class="layout">
+      <div class="panel">
+        <h3>掃描器</h3>
+        <div class="camera" id="cameraWrap">
+          <video id="video" autoplay playsinline></video>
+          <canvas id="captureCanvas" style="display:none"></canvas>
+          <div id="camPlaceholder" class="muted">尚未啟動相機 / 顯示攝影機畫面</div>
+        </div>
+        <div class="controls">
+          <button id="stopCam">停止相機</button>
+          <button id="clearCollection">清空我的圖鑑</button>
+          <div class="small">閾值: <input id="threshold" type="range" min="0" max="64" value="10"></div>
+        </div>
+
+        <h4 style="margin-top:14px">手動編輯卡片資料庫 (db)</h4>
+        <div class="uploader">
+          <div class="small">拖放或點擊上傳一張卡片圖片來加入資料庫（會自動生成 hash 與 id）</div>
+          <input id="dbFile" type="file" accept="image/*">
+          <br><button id="dbAddBtn">新增到資料庫 (新增並填寫名稱)</button>
+        </div>
+
+        <details style="margin-top:10px"><summary>示範資料 (db.json 範例)</summary>
+          <pre id="dbPreview" class="small" style="white-space:pre-wrap;margin-top:8px;max-height:160px;overflow:auto;padding:8px;background:rgba(0,0,0,0.2);border-radius:6px"></pre>
+        </details>
+      </div>
+
+      <div class="panel">
+        <h3>圖鑑 (不會重複登錄)</h3>
+        <div class="collection-list">
+          <div id="collectionGrid" class="grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <footer>說明：此檔為單檔 HTML 範例。相似度使用簡單的 aHash (平均差分) 比較，適合做示範/原型。若要更準確請使用伺服器端模型或更進階的特徵比對。</footer>
+  </div>
+
+  <!-- modal for details -->
+  <div id="modal" class="modal" style="display:none"><div class="box"><button id="closeModal">關閉</button><div id="modalContent"></div></div></div>
+
+  <script>
+    /***** 範例資料庫 (db.json) - 可用來當作起始資料 *******/
+    const sampleDb = {
+      "altaria":{
+        "id":"altaria",
+        "name":"Altaria",
+        "type":"Dragon/Flying",
+        "number":"#334",
+        "image":"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='100%' height='100%' fill='%2308252d'/><text x='50%' y='50%' fill='%23fff' font-size='26' text-anchor='middle' dominant-baseline='middle'>Altaria</text></svg>",
+        "detail":"示範資料：Altaria 範例說明"
+      },
+      "pika":{
+        "id":"pika",
+        "name":"Pikachu",
+        "type":"Electric",
+        "number":"#025",
+        "image":"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='100%' height='100%' fill='%23ffeb3b'/><text x='50%' y='50%' fill='%23000' font-size='26' text-anchor='middle' dominant-baseline='middle'>Pikachu</text></svg>",
+        "detail":"示範資料：Pikachu 範例說明"
+      }
+    };
+
+    // localStorage keys
+    const DB_KEY = 'rotom_db_v1';
+    const COL_KEY = 'rotom_collection_v1';
+
+    // utility: load / save db
+    function loadDb(){
+      const raw = localStorage.getItem(DB_KEY);
+      if(!raw){
+        localStorage.setItem(DB_KEY, JSON.stringify(sampleDb));
+        return JSON.parse(JSON.stringify(sampleDb));
+      }
+      try{ return JSON.parse(raw);}catch(e){ localStorage.setItem(DB_KEY, JSON.stringify(sampleDb)); return JSON.parse(JSON.stringify(sampleDb)); }
+    }
+    function saveDb(db){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+
+    // collection (user scanned)
+    function loadCollection(){ try{ return JSON.parse(localStorage.getItem(COL_KEY) || '[]'); }catch(e){ return []; } }
+    function saveCollection(col){ localStorage.setItem(COL_KEY, JSON.stringify(col)); }
+
+    // render DB preview
+    function renderDbPreview(){ const db = loadDb(); document.getElementById('dbPreview').textContent = JSON.stringify(db, null, 2); }
+
+    // render collection grid
+    function renderCollection(){ const col = loadCollection(); const el = document.getElementById('collectionGrid'); el.innerHTML=''; if(col.length===0){ el.innerHTML='<div class="muted">目前尚無登錄的卡片，請使用掃描或上傳照片。</div>'; return; }
+      col.forEach(item => {
+        const d = document.createElement('div'); d.className='card';
+        d.innerHTML = `<img src="${item.image}" alt="${item.name}"><div class="name">${item.number} ${item.name}</div><div class="badge">${item.type}</div>`;
+        d.onclick = ()=> showDetail(item);
+        el.appendChild(d);
+      })
+    }
+
+    function showDetail(item){ document.getElementById('modalContent').innerHTML = `<h3>${item.name} ${item.number}</h3><img src='${item.image}' style='width:100%;height:260px;object-fit:contain'><p>${item.type}</p><p>${item.detail || ''}</p>`; document.getElementById('modal').style.display='flex'; }
+
+    document.getElementById('closeModal').onclick = ()=> document.getElementById('modal').style.display='none';
+
+    // --- Camera & capture ---
+    let stream = null;
+    const video = document.getElementById('video');
+    const camPlaceholder = document.getElementById('camPlaceholder');
+    async function openCamera(){
+      if(stream) return;
+      try{
+        stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false});
+        video.srcObject = stream; camPlaceholder.style.display='none';
+      }catch(e){ alert('無法啟動相機：'+e.message); }
+    }
+    function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; video.srcObject=null; camPlaceholder.style.display='block'; } }
+
+    document.getElementById('openCameraBtn').onclick = openCamera;
+    document.getElementById('stopCam').onclick = stopCamera;
+
+    // capture image from video or from file
+    const canvas = document.getElementById('captureCanvas');
+    function captureImage(){ const w=640, h=480; canvas.width=w; canvas.height=h; const ctx=canvas.getContext('2d'); if(stream){ ctx.drawImage(video,0,0,w,h); } else { alert('相機尚未啟動，或請使用上傳圖片。'); return null; } return canvas.toDataURL('image/png'); }
+
+    document.getElementById('captureBtn').onclick = async ()=>{
+      const dataUrl = captureImage(); if(!dataUrl) return; await handleRecognize(dataUrl);
+    }
+
+    // file input recognition
+    document.getElementById('fileInp').addEventListener('change', async (e)=>{
+      const f = e.target.files[0]; if(!f) return; const dataUrl = await readFileAsDataURL(f); await handleRecognize(dataUrl);
+      e.target.value='';
+    });
+
+    async function readFileAsDataURL(file){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(file); }) }
+
+    // simple aHash (average hash) implementation
+    async function imageToAHash(dataUrl){
+      return new Promise((resolve)=>{
+        const img = new Image(); img.crossOrigin='anonymous'; img.onload = ()=>{
+          const size = 8; const c=document.createElement('canvas'); c.width=size; c.height=size; const ctx=c.getContext('2d'); ctx.drawImage(img,0,0,size,size); const px = ctx.getImageData(0,0,size,size).data; let vals=[]; for(let i=0;i<px.length;i+=4){ const r=px[i],g=px[i+1],b=px[i+2]; const gray = Math.round(0.299*r+0.587*g+0.114*b); vals.push(gray); }
+          const avg = vals.reduce((a,b)=>a+b,0)/vals.length; let bits=''; for(let v of vals){ bits += (v>=avg)?'1':'0'; }
+          resolve(bits);
+        };
+        img.onerror = ()=> resolve(null);
+        img.src = dataUrl;
+      });
+    }
+    function hamming(a,b){ if(!a||!b||a.length!==b.length) return 999; let c=0; for(let i=0;i<a.length;i++) if(a[i]!==b[i]) c++; return c; }
+
+    // prepare DB hashes on load
+    async function prepareDbHashes(){ const db = loadDb(); const keys = Object.keys(db);
+      for(const k of keys){ const item = db[k]; if(!item._ahash){ item._ahash = await imageToAHash(item.image); }
+      }
+      saveDb(db); renderDbPreview();
+    }
+
+    // recognition logic
+    async function handleRecognize(dataUrl){
+      const threshold = parseInt(document.getElementById('threshold').value,10) || 10;
+      const aHash = await imageToAHash(dataUrl);
+      if(!aHash){ alert('影像處理失敗'); return; }
+      const db = loadDb(); let best=null, bestDist=999; for(const id in db){ const item = db[id]; if(!item._ahash) item._ahash = await imageToAHash(item.image);
+        const d = hamming(aHash, item._ahash); if(d < bestDist){ bestDist = d; best = item; }
+      }
+      if(best && bestDist <= threshold){ // found
+        addToCollection(best);
+        alert(`辨識成功：${best.name} (差異 ${bestDist})`);
+      }else{
+        // not found: ask to add
+        if(confirm('找不到相似卡片，是否要將此張照片加入資料庫並填入卡名？')){
+          const newId = 'card_' + Date.now(); const name = prompt('輸入卡片名稱 (例如：Altaria)') || newId;
+          const type = prompt('輸入屬性 (例如：Dragon/Flying)','unknown') || 'unknown';
+          const number = prompt('編號 (例如：#999)','') || '';
+          const detail = prompt('簡短資料說明','') || '';
+          const dbObj = {id:newId,name:name,type:type,number:number,image:dataUrl,detail:detail};
+          db[newId]=dbObj; saveDb(db); // compute hash
+          db[newId]._ahash = await imageToAHash(dataUrl);
+          saveDb(db); renderDbPreview(); alert('已新增至資料庫，可再次掃描或直接加入圖鑑');
+        }
+      }
+      renderCollection();
+    }
+
+    function addToCollection(item){ const col = loadCollection(); if(col.find(x=>x.id===item.id)) return; col.push(item); saveCollection(col); renderCollection(); }
+
+    document.getElementById('showCollection').onclick = ()=>{ renderCollection(); window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); }
+
+    document.getElementById('clearCollection').onclick = ()=>{ if(confirm('確定要清空我的圖鑑？')){ localStorage.removeItem(COL_KEY); renderCollection(); }}
+
+    // db add via uploader
+    document.getElementById('dbAddBtn').onclick = async ()=>{
+      const f = document.getElementById('dbFile').files[0]; if(!f){ alert('請選擇一張圖檔'); return; }
+      const dataUrl = await readFileAsDataURL(f);
+      const name = prompt('輸入卡片名稱 (例如：Altaria)') || ('card_'+Date.now()); const type = prompt('輸入屬性','unknown'); const number = prompt('編號',''); const detail = prompt('說明','');
+      const newId = name.toLowerCase().replace(/\s+/g,'_') + '_' + Date.now(); const obj = {id:newId,name:name,type:type,number:number,image:dataUrl,detail:detail};
+      const db = loadDb(); db[newId]=obj; saveDb(db); db[newId]._ahash = await imageToAHash(dataUrl); saveDb(db); renderDbPreview(); document.getElementById('dbFile').value=''; alert('已加入資料庫');
+    }
+
+    // helper: on load
+    (async ()=>{
+      renderCollection(); renderDbPreview(); await prepareDbHashes();
+    })();
+
+  </script>
+</body>
+</html>
